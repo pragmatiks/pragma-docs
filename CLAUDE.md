@@ -2,7 +2,7 @@
 
 The public Pragmatiks documentation at [docs.pragmatiks.io](https://docs.pragmatiks.io): MDX pages deployed by Mintlify on every merge to `main`, with a preview URL per PR. `docs.json` defines navigation, theme and settings.
 
-Delivery: pragma-kit `project-instructions.md`. Engineering rules: the `pragma-kit:engineering-principles` skill; load it before planning, writing or reviewing a change.
+Delivery: the `pragma-kit:delivery` skill. Engineering rules: the `pragma-kit:engineering-principles` skill; load it before planning, writing or reviewing a change.
 
 ## Confidential internals
 
