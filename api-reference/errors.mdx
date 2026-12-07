@@ -18,11 +18,11 @@ The API uses standard HTTP status codes and returns detailed error information i
 | `403` | Forbidden | Authenticated but not authorized |
 | `404` | Not Found | Resource does not exist |
 | `409` | Conflict | Invalid state transition or concurrent modification |
-| `410` | Gone | Your organization is being deactivated or has been deleted |
+| `410` | Gone | Your organization has been deleted |
 | `413` | Content Too Large | A file upload declares a size above the maximum file size |
 | `422` | Validation Error | Request body failed validation |
 | `500` | Server Error | Internal server error |
-| `503` | Service Unavailable | Your organization is not ready yet; retry later |
+| `503` | Service Unavailable | Your organization is not ready yet, or its setup failed; see [Organization State Errors](#organization-state-errors) |
 
 ## Error Response Format
 
@@ -263,22 +263,55 @@ A field reference points to a non-existent output:
 
 ### Organization State Errors
 
-A request your organization's state refuses carries its code in `detail.error`:
+An organization is `bootstrapping`, `ready`, `bootstrap_failed`, `deleting` or `deleted`; see [Organizations](/cli/organizations). A request your organization's state or role refuses carries its code in `detail.error`:
 
 | Status | `error` | Meaning |
 |--------|---------|---------|
-| `503` | `organization_bootstrapping` | Your organization is being set up. Retry later. |
-| `503` | `organization_details_unavailable` | Your organization's details are temporarily unavailable. Retry later. |
-| `503` | `membership_details_unavailable` | Membership details are temporarily unavailable. Retry later. |
-| `503` | `organization_versions_unsettled` | Provider versions of your organization are still being published. Retry later. |
+| `503` | `organization_bootstrapping` | Your organization is being set up. Retry after `retry_after` seconds. |
+| `503` | `organization_bootstrap_failed` | Your organization could not be set up. Try again from the Pragmatiks dashboard. The refusal carries no `retry_after`: sending the request again does not help. |
+| `503` | `organization_details_unavailable` | Your organization's details are temporarily unavailable. Retry after `retry_after` seconds. |
+| `503` | `membership_details_unavailable` | Membership details are temporarily unavailable. Retry after `retry_after` seconds. |
 | `503` | `staging_unavailable` | The wheel upload address could not be prepared. Publish the same wheel again. |
-| `503` | `organization_bootstrap_failed` | Your organization could not be set up. Contact support at support@pragmatiks.io. |
-| `410` | `organization_deactivating` | Your organization is being deactivated and is no longer available. |
 | `410` | `organization_deleted` | Your organization has been deleted and is no longer available. |
-| `409` | `organization_deleting` | Your organization is being deleted. Deletion cannot be cancelled. |
-| `409` | `organization_slug_taken` | The organization slug is already taken. Choose another. |
-| `409` | `organization_last_admin` | Your organization must keep at least one admin. Promote another member first. |
-| `409` | `account_last_admin` | You are the last admin of the organizations the message names. Promote another member, or delete the organization first. |
+| `409` | `organization_deleting` | Your organization is being deleted. Deletion cannot be cancelled. Reads and deletions still work; anything that creates or changes something is refused. |
+| `409` | `organization_not_deletable` | Your organization is still being set up. Delete it once setup has finished or failed. |
+| `409` | `organization_slug_taken` | That organization slug is already taken. Choose another. |
+| `409` | `organization_last_admin` | Your organization must keep at least one admin. Promote another member to admin first. |
+| `409` | `account_last_admin` | You are the last admin of the organizations the message names. Promote another member to admin, or delete the organization first. |
+| `403` | `organization_admin_required` | Only an organization admin can delete the organization. Ask an organization admin to delete it. |
+| `403` | `organization_membership_required` | You no longer belong to an organization. Choose or create one to keep using Pragmatiks. |
+| `400` | `organization_slug_mismatch` | The confirmation does not match the organization slug. The message names the slug to type. |
+
+#### Deleting an Organization
+
+`DELETE /organizations/me` takes the organization's slug as confirmation:
+
+```json
+{
+  "slug": "acme-labs"
+}
+```
+
+It answers `204 No Content` once the deletion has started, and the status moves to `deleting`. Only an organization admin can delete the organization, and an organization still being set up cannot be deleted yet. Follow the deletion with `GET /organizations/me/status`, which answers in every state:
+
+```json
+{
+  "status": "deleting",
+  "slug": "acme-labs",
+  "bootstrap_error": null,
+  "blockers": [
+    {
+      "project": "warehouse",
+      "resource": "platform/aws/bucket/raw-bucket",
+      "reason": "platform/aws/bucket/raw-bucket failed to tear down. Fix the cause, then run the command to try again.",
+      "command": "pragma --project warehouse resources delete platform/aws/bucket/raw-bucket",
+      "force_command": "pragma --project warehouse resources delete platform/aws/bucket/raw-bucket --force"
+    }
+  ]
+}
+```
+
+`status` is one of `bootstrapping`, `ready`, `bootstrap_failed`, `deleting` and `deleted`. `slug` is null only while your organization's record does not exist yet, and the status then reads `bootstrapping`. `bootstrap_error` says why setup failed and is set only under `bootstrap_failed`. `blockers` lists the resources the deletion waits for, each with the command that retries its teardown and, for a resource whose teardown failed, the `force_command` that abandons it; it is empty in every other status.
 
 ### File Errors
 
@@ -308,7 +341,7 @@ A `503` you can retry carries the code, the message and `retry_after`, the numbe
 
 File requests answer `file_url_unavailable` when a download address cannot be prepared (`GET /projects/{project_id}/files/{name}/url`, `/download` and the log and vitals downloads), and `file_upload_unavailable` when an upload address cannot be prepared ([File Errors](#file-errors)).
 
-**Solution**: Wait `retry_after` seconds, then send the request again. `organization_bootstrap_failed` carries no `retry_after`: retrying does not help.
+**Solution**: Wait `retry_after` seconds, then send the request again. `organization_bootstrap_failed` carries no `retry_after`: sending the request again does not help until you try setup again from the Pragmatiks dashboard.
 
 ## Lifecycle State Reference
 

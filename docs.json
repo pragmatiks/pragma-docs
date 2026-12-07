@@ -113,6 +113,7 @@
               "cli/overview",
               "cli/installation",
               "cli/authentication",
+              "cli/organizations",
               "cli/members",
               "cli/api-keys",
               "cli/resources",
