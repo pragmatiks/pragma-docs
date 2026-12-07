@@ -1,0 +1,217 @@
+---
+title: "Organizations"
+description: "Show your organization, check its status and delete it"
+---
+
+These commands act on your own organization, the one your active context is signed in to. For listing members, changing roles and leaving, see [Members and accounts](/cli/members).
+
+## Organization states
+
+Your organization is in exactly one state:
+
+| Status | Meaning |
+|--------|---------|
+| `bootstrapping` | Your organization is being set up. Try again in a moment. |
+| `ready` | Your organization is usable. |
+| `bootstrap_failed` | Setup did not finish. Try again from the Pragmatiks dashboard. |
+| `deleting` | Deletion has been requested and is running. It cannot be cancelled. |
+| `deleted` | Your organization has been deleted and is no longer available. |
+
+## Show your organization
+
+```bash
+pragma organizations me
+```
+
+```text
+Organization
+
+  ID:      org_123
+  Name:    Acme Labs
+  Slug:    acme-labs
+  Status:  ready
+  Created: 2026-10-02T09:14:03+00:00
+  Updated: 2026-10-02T09:14:41+00:00
+```
+
+Use `-o json` or `-o yaml` for the record as `organization_id`, `name`, `slug`, `status`, `created_at` and `updated_at`:
+
+```bash
+pragma organizations me -o json
+```
+
+`me` answers only while your organization is `ready` or `deleting`. In any other state it prints the refusal and exits with an error:
+
+| State | Printed |
+|-------|---------|
+| `bootstrapping` | `Your organization is being set up. Please try again in a moment.` |
+| `bootstrap_failed` | `Your organization could not be set up. Try again from the Pragmatiks dashboard.` |
+| `deleted` | `Error: Your organization has been deleted and is no longer available.` |
+
+## Check status
+
+```bash
+pragma organizations status
+```
+
+```text
+Organization Status
+
+  Status: ready
+```
+
+The command exits successfully in every state, so it is safe to poll. Use `-o json` or `-o yaml` for the answer as returned, with `status`, `slug`, `bootstrap_error` and `blockers`:
+
+```bash
+pragma organizations status -o json
+```
+
+What it prints in each state:
+
+<AccordionGroup>
+  <Accordion title="bootstrapping">
+    ```text
+    Organization Status
+
+      Status: bootstrapping
+    ```
+
+    Your organization is being set up. Until its record exists the slug is empty (`null` in JSON). Run the command again in a moment.
+  </Accordion>
+
+  <Accordion title="ready">
+    ```text
+    Organization Status
+
+      Status: ready
+    ```
+  </Accordion>
+
+  <Accordion title="bootstrap_failed">
+    ```text
+    Organization Status
+
+      Status: bootstrap_failed
+      Error:  <why setup failed>
+      Try again from the Pragmatiks dashboard.
+    ```
+
+    The `Error` line says why setting up your organization failed. `bootstrap_error` carries the same text in JSON and YAML, and is `null` in every other state. Try setup again from the Pragmatiks dashboard, or delete the organization.
+  </Accordion>
+
+  <Accordion title="deleting">
+    While resources still hold the deletion up, each is listed with its project, why, the command that retries its teardown and, for a resource whose teardown failed, the command that abandons it:
+
+    ```text
+    Organization Status
+
+      Status: deleting
+
+    acme-labs is waiting on:
+      warehouse  platform/aws/bucket/raw-bucket — platform/aws/bucket/raw-bucket failed to tear down. Fix the cause, then run the command to try again.
+        pragma --project warehouse resources delete platform/aws/bucket/raw-bucket
+        pragma --project warehouse resources delete platform/aws/bucket/raw-bucket --force
+    ```
+
+    Run the first command to try the teardown again once you have fixed its cause. Run the one ending in `--force` to abandon the resource: it is deleted from Pragmatiks and its external object keeps running.
+
+    When no resource holds the deletion up, the status says what it waits on instead:
+
+    ```text
+    Organization Status
+
+      Status: deleting
+
+    Deleting acme-labs. Waiting on platform teardown. Contact support if this does not finish.
+    ```
+
+    In JSON and YAML, `blockers` lists each resource with `project`, `resource`, `reason`, `command` and `force_command`, and is empty in every other state.
+  </Accordion>
+
+  <Accordion title="deleted">
+    ```text
+    Organization Status
+
+      Status: deleted
+
+    Organization acme-labs has been deleted.
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Delete your organization
+
+```bash
+pragma organizations delete
+```
+
+Deleting your organization permanently deletes every project, every resource and every provider installation in it. It cannot be undone and cannot be cancelled once it has started.
+
+Only an organization admin can delete the organization. The command prints what it will delete and asks you to type the organization's slug to confirm:
+
+```text
+This permanently deletes acme-labs, every project, every resource and every provider installation. It cannot be undone.
+Type the organization slug to confirm: acme-labs
+
+Deleting acme-labs.
+```
+
+The command then waits until your organization is deleted. While resources hold the deletion up, it prints them as `organizations status` does, each time the list changes, with the command that retries or abandons each one. When the deletion finishes it prints:
+
+```text
+Organization acme-labs deleted.
+```
+
+The wait has no time limit, and a moment when Pragmatiks cannot be reached does not end it. Press `Ctrl+C` to stop waiting; the deletion keeps running, and `pragma organizations status` shows its progress.
+
+Running the command again while your organization is being deleted asks for nothing: it prints `Your organization is being deleted. Deletion cannot be cancelled.` and waits as above. Once your organization is deleted, it prints `Organization acme-labs has been deleted.` and exits successfully.
+
+### Options
+
+| Option | Description |
+|--------|-------------|
+| `--slug <slug>` | Confirm with this slug instead of the prompt. Required when the command does not run in a terminal, for example in a script |
+| `--no-wait` | Return as soon as Pragmatiks accepts the deletion, after `Deleting <slug>.` |
+
+```bash
+pragma organizations delete --slug acme-labs --no-wait
+```
+
+### Refusals
+
+Nothing is deleted when the command is refused:
+
+| Situation | Printed |
+|-----------|---------|
+| The slug you typed is not your organization's | `Error: The confirmation does not match the organization slug. Type acme-labs to confirm.` |
+| No `--slug` and the command does not run in a terminal | `Error: Without --slug the organization slug is typed at a prompt, but stdin is not a terminal. Pass --slug acme-labs to confirm.` |
+| You are not an organization admin | `Only an organization admin can delete the organization. Ask an organization admin to delete it.` |
+| Your organization is still being set up | `Error: Your organization is still being set up. Delete it once setup has finished or failed.` |
+
+An organization whose setup failed can be deleted.
+
+## While your organization is being deleted
+
+While the status is `deleting`:
+
+- Reads keep working, for example `pragma resources list`.
+- Deleting resources and projects keeps working, including with `--force`. This is how you clear the resources the deletion waits for.
+- `pragma resources deactivate` works only on a resource whose delete failed, so its teardown can run again.
+- Members can still be promoted, so that an organization keeps an admin, and can still leave.
+- Anything that creates or changes something is refused, for example `pragma resources apply`, any other `pragma resources deactivate`, creating a project or an API key, or installing a provider:
+
+```text
+Your organization is being deleted. Deletion cannot be cancelled.
+```
+
+## After your organization is deleted
+
+Every command that talks to your organization is refused with:
+
+```text
+Your organization has been deleted and is no longer available.
+```
+
+Run `pragma auth login` to choose another organization.
+
+See [Error codes](/api-reference/errors#organization-state-errors) for the codes the API returns in each state.
